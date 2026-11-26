@@ -9,85 +9,97 @@
 <style>
 :root{--bg:#121417;--panel:#1c1f24;--line:#2c3038;--ink:#eef0f3;--mute:#9aa1ad;--acc:#ffb547;--ok:#3ecf8e;--bad:#ff5d5d}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
-h1{font:700 18px 'Space Grotesk',sans-serif;margin:0 12px 0 0}
-nav{display:flex;gap:6px;flex-wrap:wrap}
-button{font:600 14px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.4 Inter,system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+header{display:flex;gap:6px;align-items:center;padding:6px 8px;background:var(--bg);border-bottom:1px solid var(--line);flex:none}
+nav{display:flex;gap:4px;flex:1;overflow-x:auto}
+button{font:600 14px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;cursor:pointer;white-space:nowrap}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 button.on{background:var(--acc);color:#1a1205;border-color:var(--acc)}
-.sp{flex:1}
-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;padding:14px;max-width:1400px;margin:0 auto}
-@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
-.stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
-.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+#ver{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;padding:0 4px}
+.stage{position:relative;flex:1;background:#000;overflow:hidden}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 video{display:none}
-.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
-aside{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
-aside h2{font:700 16px 'Space Grotesk',sans-serif;margin:0 0 8px}
-aside p,aside li{color:var(--mute);font-size:14px}
-aside ul{padding-left:18px;margin:6px 0}
-.big{font:700 44px 'Space Grotesk',sans-serif;color:var(--acc);line-height:1}
-.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}
-.row b{font-variant-numeric:tabular-nums}
-.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--line);margin:2px}
-.hide{display:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute);z-index:1}
+.hud{position:absolute;left:8px;right:8px;display:flex;flex-wrap:wrap;gap:6px;z-index:2;pointer-events:none}
+.hud>*{pointer-events:auto}
+.hud.top{top:8px}.hud.bottom{bottom:max(10px,env(safe-area-inset-bottom));justify-content:center}
+.chip{background:rgba(0,0,0,.62);backdrop-filter:blur(6px);border-radius:10px;padding:6px 10px;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip b{color:var(--acc)}
+.chip.big{font:700 28px 'Space Grotesk',sans-serif;color:var(--acc);padding:4px 12px}
+.chip.err{color:var(--bad)}
+.hud button{background:rgba(28,31,36,.85);backdrop-filter:blur(6px)}
+.sheet{position:absolute;inset:0;z-index:5;background:rgba(18,20,23,.96);overflow-y:auto;padding:16px 18px 80px}
+.sheet h2{font:700 18px 'Space Grotesk',sans-serif;margin:0 0 8px}
+.sheet p,.sheet li{color:var(--mute)}
+.sheet .close{position:sticky;top:0;float:right}
+.hide{display:none!important}
 #arOverlay{position:fixed;inset:0;pointer-events:none;display:none}
-#arOverlay .hud{position:absolute;left:12px;right:12px;bottom:20px;display:flex;justify-content:space-between;align-items:center;pointer-events:auto}
-#arOverlay .hud span{background:#000a;padding:8px 12px;border-radius:10px}
+#arOverlay .hud2{position:absolute;left:12px;right:12px;bottom:20px;display:flex;justify-content:space-between;align-items:center;pointer-events:auto}
+#arOverlay .hud2 span{background:#000a;padding:8px 12px;border-radius:10px}
 </style>
 </head>
 <body>
 <header>
-  <h1>Tabletop Lab</h1>
   <nav>
     <button data-tab="hands" class="on">Mains</button>
-    <button data-tab="cards">Cartes ArUco</button>
+    <button data-tab="cards">Cartes</button>
     <button data-tab="ar">AR</button>
   </nav>
-  <span class="sp"></span>
-  <button id="flip">Caméra : arrière</button>
-  <span id="ver" style="color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums">v0.9</span>
+  <button id="helpBtn" aria-label="Aide">?</button>
+  <span id="ver">v1.0</span>
 </header>
 
-<main>
-  <div class="stage" id="stage">
-    <canvas id="cv"></canvas>
-    <div class="msg" id="msg">Choisis un module.</div>
+<div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="msg" id="msg">Choisis un module.</div>
+
+  <div class="hud top" data-panel="hands">
+    <span class="chip">Capturés <b id="hCap">0</b></span>
+    <span class="chip">Maison <b id="hHp">10</b></span>
+    <span class="chip"><b id="hFps">-</b> fps</span>
+    <span class="chip" id="hInfo">-</span>
+    <span class="chip" id="hGest">-</span>
+  </div>
+  <div class="hud bottom" data-panel="hands">
+    <button id="hReset">Recommencer</button>
+    <button id="hDev">CPU</button>
+    <button class="flip">Caméra arrière</button>
   </div>
 
-  <aside>
+  <div class="hud top hide" data-panel="cards">
+    <span class="chip big" id="cTotal">0</span>
+    <span id="cList"></span>
+    <span id="cBonus"></span>
+  </div>
+  <div class="hud bottom hide" data-panel="cards">
+    <button class="flip">Caméra arrière</button>
+  </div>
+
+  <div class="hud bottom hide" data-panel="ar">
+    <span class="chip" id="arStatus">Vérification du support WebXR…</span>
+    <button id="arStart" disabled>Lancer l'AR</button>
+  </div>
+
+  <div class="sheet hide" id="help">
+    <button class="close" id="helpClose">Fermer</button>
     <section data-panel="hands">
-      <h2>Défends la maison</h2>
-      <p>D'abord la détection : montre ta main ouverte jusqu'à ce que la barre soit pleine, puis pince pour lancer. Des soldats marchent ensuite vers la maison au centre. Si ta main est perdue plus d'une seconde, la partie se met en pause.</p>
+      <h2>Mains : défends la maison</h2>
+      <p>D'abord la détection : montre ta main ouverte jusqu'à ce que la barre soit pleine, puis pince pour lancer. Les soldats marchent vers la maison au centre. Main perdue plus d'une seconde : pause.</p>
       <ul>
         <li><b>Pointer</b> : garde le bout de l'index sur un soldat une demi-seconde.</li>
-        <li><b>Pincer</b> (pouce + index) près d'un ou plusieurs soldats : capture en zone.</li>
-        <li><b>Encercler à deux mains</b> (index contre index, pouce contre pouce) : tout ce qui est dans l'anneau est capturé.</li>
+        <li><b>Pincer</b> (pouce + index) près des soldats : capture en zone.</li>
+        <li><b>Encercler à deux mains</b> (index contre index, pouce contre pouce) : capture tout ce qui est dans l'anneau.</li>
       </ul>
-      <p>Le texte en haut à gauche de la vidéo indique si le modèle est chargé et combien de mains sont vues.</p>
-      <div class="row"><span>Capturés</span><b id="hCap">0</b></div>
-      <div class="row"><span>Maison</span><b id="hHp">10</b></div>
-      <div class="row"><span>Gestes</span><b id="hGest">-</b></div>
-      <div class="row"><span>FPS</span><b id="hFps">-</b></div>
-      <p><button id="hReset">Recommencer</button> <button id="hDev">Processeur : CPU</button></p>
-      <p>CPU par défaut : le GPU ne détecte rien sur certains Android. Le choix est mémorisé sur l'appareil.</p>
+      <p>Bouton CPU/GPU : CPU par défaut, le GPU ne détecte rien sur certains Android. Le choix est mémorisé.</p>
     </section>
-
     <section data-panel="cards" class="hide">
-      <h2>Score de la table</h2>
-      <div class="big" id="cTotal">0</div>
-      <p>Somme des valeurs + bonus.</p>
-      <div id="cList"></div>
-      <div id="cBonus"></div>
-      <p>Bonus : <b>Suite</b> 1-2-3 d'une même couleur = +3. <b>Brelan</b> d'une même valeur en 3 couleurs = +2.</p>
-      <p>Tiens la caméra au-dessus de la table, cartes à plat, bon éclairage.</p>
+      <h2>Cartes ArUco</h2>
+      <p>Score = somme des valeurs + bonus. <b>Suite</b> 1-2-3 d'une même couleur = +3. <b>Brelan</b> d'une même valeur en 3 couleurs = +2.</p>
+      <p>Caméra au-dessus de la table, cartes à plat, bon éclairage. Cartes à imprimer : <a href="cartes_aruco_pnp.pdf" style="color:var(--acc)">cartes_aruco_pnp.pdf</a></p>
     </section>
-
     <section data-panel="ar" class="hide">
       <h2>AR sur la table</h2>
-      <p id="arStatus">Vérification du support WebXR…</p>
-      <p><button id="arStart" disabled>Lancer l'AR</button></p>
       <ul>
         <li>Bouge le téléphone pour que l'anneau trouve la table.</li>
         <li>Tape pour poser une maison. Des soldats arrivent.</li>
@@ -95,11 +107,11 @@ aside ul{padding-left:18px;margin:6px 0}
       </ul>
       <p>WebXR AR : Chrome sur Android avec ARCore. Pas supporté par Safari iOS.</p>
     </section>
-  </aside>
-</main>
+  </div>
+</div>
 
 <video id="vid" playsinline muted></video>
-<div id="arOverlay"><div class="hud"><span id="arHud">Cherche une surface…</span><button id="arExit">Quitter</button></div></div>
+<div id="arOverlay"><div class="hud2"><span id="arHud">Cherche une surface…</span><button id="arExit">Quitter</button></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
@@ -123,7 +135,6 @@ async function startCam() {
     return false;
   }
   vid.srcObject = stream; await vid.play();
-  $('#stage').style.aspectRatio = vid.videoWidth + '/' + vid.videoHeight;
   cv.width = vid.videoWidth; cv.height = vid.videoHeight;
   msg.classList.add('hide');
   return true;
@@ -139,11 +150,16 @@ function drawVideo() {
 // coordonnées normalisées vidéo -> pixels écran (avec miroir)
 const px = (x, y) => [ (mirror() ? 1 - x : x) * cv.width, y * cv.height ];
 
-$('#flip').onclick = async () => {
+const flips = document.querySelectorAll('.flip');
+flips.forEach(b => b.onclick = async () => {
   facing = facing === 'user' ? 'environment' : 'user';
-  $('#flip').textContent = 'Caméra : ' + (facing === 'user' ? 'avant' : 'arrière');
+  flips.forEach(x => x.textContent = 'Caméra ' + (facing === 'user' ? 'avant' : 'arrière'));
   if (tab !== 'ar') enter(tab);
-};
+});
+
+/* ---------- aide ---------- */
+$('#helpBtn').onclick = () => $('#help').classList.toggle('hide');
+$('#helpClose').onclick = () => $('#help').classList.add('hide');
 
 /* ---------- onglets ---------- */
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -153,6 +169,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 async function enter(t) {
   tab = t;
   document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hide', p.dataset.panel !== t));
+  $('#help').classList.add('hide');
   stopCam();
   if (t === 'ar') { ctx.clearRect(0, 0, cv.width, cv.height); msg.textContent = "L'AR s'ouvre en plein écran sur le téléphone."; msg.classList.remove('hide'); checkAR(); return; }
   if (!(await startCam())) return;
@@ -166,7 +183,7 @@ function resetGame() { G.soldiers = []; G.cap = 0; G.hp = 10; G.flash = []; G.ph
 $('#hReset').onclick = resetGame;
 $('#hDev').onclick = async () => {
   G.want = G.dev === 'CPU' ? 'GPU' : 'CPU';
-  $('#hDev').textContent = 'Processeur : ' + G.want;
+  $('#hDev').textContent = G.want;
   if (hands) { const old = hands; hands = null; try { old.close(); } catch {} }
   G.res = null;
   try { await loadHands(); } catch (e) { G.err = String(e.message || e); }
@@ -182,7 +199,7 @@ async function loadHands() {
   const want = G.want || saved || 'CPU';
   try { hands = await HandLandmarker.createFromOptions(fs, opts(want)); G.dev = want; }
   catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); G.dev = 'CPU'; }
-  $('#hDev').textContent = 'Processeur : ' + G.dev;
+  $('#hDev').textContent = G.dev;
   try { localStorage.setItem('arlab-dev', G.dev); } catch {}
   msg.classList.add('hide');
   return hands;
@@ -316,10 +333,10 @@ async function runHands() {
       if (pinching(l)) { const [mx, my] = px((l[4].x + l[8].x) / 2, (l[4].y + l[8].y) / 2); ctx.fillStyle = 'rgba(62,207,142,.25)'; ctx.beginPath(); ctx.arc(mx, my, 0.1 * cv.height, 0, 7); ctx.fill(); }
     });
     ctx.fillStyle = '#fff'; ctx.font = `700 ${2.6 * u}px Space Grotesk, sans-serif`;
-    if (G.hp === 0) ctx.fillText('Maison détruite. Recommencer ?', 2 * u, 8 * u);
     const box = (lines, color) => {
-      const fs = Math.max(14, 2.6 * u), lh = fs * 1.45, w = Math.min(cv.width * 0.9, fs * 22), h = lh * lines.length + fs;
-      const x = (cv.width - w) / 2, y = cv.height - h - 3 * u;
+      const sc = Math.min(cv.clientWidth / cv.width, cv.clientHeight / cv.height) || 1;
+      const fs = 16 / sc, lh = fs * 1.45, w = Math.min(cv.width * 0.92, fs * 22), h = lh * lines.length + fs;
+      const x = (cv.width - w) / 2, y = (cv.height - h) / 2 + cv.height * 0.12;
       ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(x, y, w, h);
       lines.forEach((t, i) => { ctx.fillStyle = i === 0 ? color : '#fff'; ctx.font = `${i === 0 ? 700 : 500} ${fs}px Inter, sans-serif`; ctx.fillText(t, x + fs * 0.6, y + fs * 0.5 + lh * (i + 0.8)); });
       return { x, y, w, h, fs };
@@ -334,9 +351,10 @@ async function runHands() {
       const b = box(lines, G.calib >= 1.5 ? '#3ecf8e' : '#ffb547');
       ctx.fillStyle = '#2c3038'; ctx.fillRect(b.x, b.y - 0.8 * u, b.w, 0.8 * u);
       ctx.fillStyle = '#3ecf8e'; ctx.fillRect(b.x, b.y - 0.8 * u, b.w * G.calib / 1.5, 0.8 * u);
-    } else if (G.paused) box(['Main perdue', 'Ramène ta main au centre de l\'image.'], '#ff5d5d');
-    ctx.font = `600 ${Math.max(12, 2 * u)}px Inter, sans-serif`; ctx.fillStyle = G.err ? '#ff5d5d' : '#fff';
-    ctx.fillText(`Modèle ${G.dev || '?'} · mains vues : ${L.length}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
+    } else if (G.hp === 0) box(['Maison détruite', 'Touche Recommencer.'], '#ff5d5d');
+    else if (G.paused) box(['Main perdue', 'Ramène ta main au centre de l\'image.'], '#ff5d5d');
+    const info = G.err ? 'ERREUR ' + G.err : `${G.dev || '?'} · ${L.length} main${L.length > 1 ? 's' : ''}`;
+    if (info !== G.info) { G.info = info; $('#hInfo').textContent = info; $('#hInfo').classList.toggle('err', !!G.err); }
     $('#hCap').textContent = G.cap; $('#hHp').textContent = G.hp;
     fpsN++; if (now - fpsT > 1000) { $('#hFps').textContent = fpsN; fpsN = 0; fpsT = now; }
   };
@@ -383,8 +401,8 @@ function runCards() {
     }
     const r = score([...seen.keys()].sort());
     $('#cTotal').textContent = r.total;
-    $('#cList').innerHTML = r.cs.length ? r.cs.map(c => `<span class="tag" style="background:${c.hex};color:#fff">${c.color} ${c.v}</span>`).join('') : '<p>Aucune carte détectée.</p>';
-    $('#cBonus').innerHTML = r.bonus.map(b => `<div class="row"><span>${b}</span></div>`).join('');
+    $('#cList').innerHTML = r.cs.length ? r.cs.map(c => `<span class="chip" style="background:${c.hex};color:#fff">${c.color} ${c.v}</span>`).join(' ') : '<span class="chip">Aucune carte</span>';
+    $('#cBonus').innerHTML = r.bonus.map(b => `<span class="chip"><b>${b}</b></span>`).join(' ');
   };
   loop();
 }
@@ -443,7 +461,7 @@ $('#arStart').onclick = async () => {
     if (near >= 0) { scene.remove(soldiers[near]); soldiers.splice(near, 1); caps++; return; }
     const h = makeHouse(); h.position.copy(p); scene.add(h); houses.push(h);
   });
-  overlay.querySelector('.hud').addEventListener('beforexrselect', e => e.preventDefault());
+  overlay.querySelector('.hud2').addEventListener('beforexrselect', e => e.preventDefault());
   $('#arExit').onclick = () => session.end();
   session.addEventListener('end', () => { overlay.style.display = 'none'; renderer.setAnimationLoop(null); renderer.domElement.remove(); renderer.dispose(); });
 
