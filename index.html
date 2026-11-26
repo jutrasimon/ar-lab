@@ -46,8 +46,8 @@ aside ul{padding-left:18px;margin:6px 0}
     <button data-tab="ar">AR</button>
   </nav>
   <span class="sp"></span>
-  <button id="flip">Caméra : avant</button>
-  <span id="ver" style="color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums">v0.8</span>
+  <button id="flip">Caméra : arrière</button>
+  <span id="ver" style="color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums">v0.9</span>
 </header>
 
 <main>
@@ -110,7 +110,7 @@ const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module
 
 const $ = s => document.querySelector(s);
 const cv = $('#cv'), ctx = cv.getContext('2d'), vid = $('#vid'), msg = $('#msg');
-let tab = 'hands', facing = 'user', stream = null, raf = 0;
+let tab = 'hands', facing = 'environment', stream = null, raf = 0;
 
 /* ---------- caméra ---------- */
 async function startCam() {
