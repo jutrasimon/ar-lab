@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tabletop Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#121417;--panel:#1c1f24;--line:#2c3038;--ink:#eef0f3;--mute:#9aa1ad;--acc:#ffb547;--ok:#3ecf8e;--bad:#ff5d5d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+h1{font:700 18px 'Space Grotesk',sans-serif;margin:0 12px 0 0}
+nav{display:flex;gap:6px;flex-wrap:wrap}
+button{font:600 14px Inter,sans-serif;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);color:#1a1205;border-color:var(--acc)}
+.sp{flex:1}
+main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;padding:14px;max-width:1400px;margin:0 auto}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+video{display:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--mute)}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+aside h2{font:700 16px 'Space Grotesk',sans-serif;margin:0 0 8px}
+aside p,aside li{color:var(--mute);font-size:14px}
+aside ul{padding-left:18px;margin:6px 0}
+.big{font:700 44px 'Space Grotesk',sans-serif;color:var(--acc);line-height:1}
+.row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--line);font-size:14px}
+.row b{font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600;background:var(--line);margin:2px}
+.hide{display:none}
+#arOverlay{position:fixed;inset:0;pointer-events:none;display:none}
+#arOverlay .hud{position:absolute;left:12px;right:12px;bottom:20px;display:flex;justify-content:space-between;align-items:center;pointer-events:auto}
+#arOverlay .hud span{background:#000a;padding:8px 12px;border-radius:10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Tabletop Lab</h1>
+  <nav>
+    <button data-tab="hands" class="on">Mains</button>
+    <button data-tab="cards">Cartes ArUco</button>
+    <button data-tab="ar">AR</button>
+  </nav>
+  <span class="sp"></span>
+  <button id="flip">Caméra : avant</button>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="msg" id="msg">Choisis un module.</div>
+  </div>
+
+  <aside>
+    <section data-panel="hands">
+      <h2>Défends la maison</h2>
+      <p>Des soldats marchent vers la maison au centre.</p>
+      <ul>
+        <li><b>Pincer</b> (pouce + index) sur un soldat : tu le captures.</li>
+        <li><b>Encercler à deux mains</b> (index contre index, pouce contre pouce) : tout ce qui est dans l'anneau est capturé.</li>
+        <li><b>Poing fermé</b> : pause.</li>
+      </ul>
+      <div class="row"><span>Capturés</span><b id="hCap">0</b></div>
+      <div class="row"><span>Maison</span><b id="hHp">10</b></div>
+      <div class="row"><span>Gestes</span><b id="hGest">-</b></div>
+      <div class="row"><span>FPS</span><b id="hFps">-</b></div>
+      <p><button id="hReset">Recommencer</button></p>
+    </section>
+
+    <section data-panel="cards" class="hide">
+      <h2>Score de la table</h2>
+      <div class="big" id="cTotal">0</div>
+      <p>Somme des valeurs + bonus.</p>
+      <div id="cList"></div>
+      <div id="cBonus"></div>
+      <p>Bonus : <b>Suite</b> 1-2-3 d'une même couleur = +3. <b>Brelan</b> d'une même valeur en 3 couleurs = +2.</p>
+      <p>Tiens la caméra au-dessus de la table, cartes à plat, bon éclairage.</p>
+    </section>
+
+    <section data-panel="ar" class="hide">
+      <h2>AR sur la table</h2>
+      <p id="arStatus">Vérification du support WebXR…</p>
+      <p><button id="arStart" disabled>Lancer l'AR</button></p>
+      <ul>
+        <li>Bouge le téléphone pour que l'anneau trouve la table.</li>
+        <li>Tape pour poser une maison. Des soldats arrivent.</li>
+        <li>Tape sur la table près d'un soldat pour le capturer.</li>
+      </ul>
+      <p>WebXR AR : Chrome sur Android avec ARCore. Pas supporté par Safari iOS.</p>
+    </section>
+  </aside>
+</main>
+
+<video id="vid" playsinline muted></video>
+<div id="arOverlay"><div class="hud"><span id="arHud">Cherche une surface…</span><button id="arExit">Quitter</button></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/cv.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-aruco2@2.0.0/src/aruco.js"></script>
+<script type="module">
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js';
+
+const $ = s => document.querySelector(s);
+const cv = $('#cv'), ctx = cv.getContext('2d'), vid = $('#vid'), msg = $('#msg');
+let tab = 'hands', facing = 'user', stream = null, raf = 0;
+
+/* ---------- caméra ---------- */
+async function startCam() {
+  stopCam();
+  msg.textContent = 'Démarrage de la caméra…'; msg.classList.remove('hide');
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    msg.textContent = 'Caméra refusée ou indisponible. La page doit être servie en HTTPS (ou localhost).';
+    return false;
+  }
+  vid.srcObject = stream; await vid.play();
+  $('#stage').style.aspectRatio = vid.videoWidth + '/' + vid.videoHeight;
+  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  msg.classList.add('hide');
+  return true;
+}
+function stopCam() { cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+const mirror = () => facing === 'user';
+function drawVideo() {
+  ctx.save();
+  if (mirror()) { ctx.translate(cv.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(vid, 0, 0, cv.width, cv.height);
+  ctx.restore();
+}
+// coordonnées normalisées vidéo -> pixels écran (avec miroir)
+const px = (x, y) => [ (mirror() ? 1 - x : x) * cv.width, y * cv.height ];
+
+$('#flip').onclick = async () => {
+  facing = facing === 'user' ? 'environment' : 'user';
+  $('#flip').textContent = 'Caméra : ' + (facing === 'user' ? 'avant' : 'arrière');
+  if (tab !== 'ar') enter(tab);
+};
+
+/* ---------- onglets ---------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  enter(b.dataset.tab);
+});
+async function enter(t) {
+  tab = t;
+  document.querySelectorAll('[data-panel]').forEach(p => p.classList.toggle('hide', p.dataset.panel !== t));
+  stopCam();
+  if (t === 'ar') { ctx.clearRect(0, 0, cv.width, cv.height); msg.textContent = "L'AR s'ouvre en plein écran sur le téléphone."; msg.classList.remove('hide'); checkAR(); return; }
+  if (!(await startCam())) return;
+  if (t === 'hands') runHands(); else runCards();
+}
+
+/* ============ MODULE 1 : MAINS ============ */
+let hands = null;
+const G = { soldiers: [], cap: 0, hp: 10, paused: false, spawn: 0, last: performance.now(), flash: [] };
+function resetGame() { G.soldiers = []; G.cap = 0; G.hp = 10; G.flash = []; }
+$('#hReset').onclick = resetGame;
+
+async function loadHands() {
+  if (hands) return hands;
+  msg.textContent = 'Chargement du modèle de mains…'; msg.classList.remove('hide');
+  const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
+  const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+  try { hands = await HandLandmarker.createFromOptions(fs, opts('GPU')); }
+  catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); }
+  msg.classList.add('hide');
+  return hands;
+}
+
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+function fingers(l) {
+  const w = l[0]; let n = 0;
+  for (const [tip, pip] of [[8, 6], [12, 10], [16, 14], [20, 18]]) if (d2(w, l[tip]) > d2(w, l[pip]) * 1.15) n++;
+  if (d2(l[4], l[17]) > d2(l[3], l[17]) * 1.1 && d2(l[4], l[5]) > d2(l[0], l[5]) * 0.45) n++;
+  return n;
+}
+const pinching = l => d2(l[4], l[8]) < d2(l[0], l[9]) * 0.28;
+function inPoly(p, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) c = !c;
+  }
+  return c;
+}
+const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+let fpsT = performance.now(), fpsN = 0;
+async function runHands() {
+  await loadHands();
+  if (tab !== 'hands' || !stream) return;
+  let lastVT = -1;
+  const loop = () => {
+    raf = requestAnimationFrame(loop);
+    if (vid.readyState < 2) return;
+    const now = performance.now();
+    let res = null;
+    if (vid.currentTime !== lastVT) { lastVT = vid.currentTime; res = hands.detectForVideo(vid, now); G.res = res; }
+    res = G.res;
+    const L = res ? res.landmarks : [];
+    drawVideo();
+
+    // gestes
+    const g = [];
+    let ring = null;
+    L.forEach(l => { const f = fingers(l); g.push(pinching(l) ? 'pince' : f + ' doigt' + (f > 1 ? 's' : '')); });
+    G.paused = L.length > 0 && L.every(l => fingers(l) === 0);
+    if (L.length === 2) {
+      const [A, B] = L, s = (d2(A[0], A[9]) + d2(B[0], B[9])) / 2;
+      if (d2(A[8], B[8]) < s * 0.6 && d2(A[4], B[4]) < s * 0.6) {
+        ring = [8,7,6,5,2,3,4].map(i => A[i]).concat([4,3,2,5,6,7,8].map(i => B[i]));
+        g.push('ANNEAU');
+      }
+    }
+    $('#hGest').textContent = g.length ? g.join(' · ') : '-';
+
+    // simulation
+    const dt = Math.min(0.05, (now - G.last) / 1000); G.last = now;
+    if (!G.paused && G.hp > 0) {
+      G.spawn -= dt;
+      if (G.spawn <= 0 && G.soldiers.length < 14) {
+        const a = Math.random() * Math.PI * 2;
+        G.soldiers.push({ x: 0.5 + Math.cos(a) * 0.55, y: 0.5 + Math.sin(a) * 0.55, v: 0.035 + Math.random() * 0.03, ph: Math.random() * 6 });
+        G.spawn = 0.9;
+      }
+      for (const s of G.soldiers) {
+        const dx = 0.5 - s.x, dy = 0.5 - s.y, d = Math.hypot(dx, dy) || 1;
+        s.ph += dt * 10;
+        s.x += dx / d * s.v * dt + Math.sin(s.ph) * 0.0006; s.y += dy / d * s.v * dt;
+        if (d < 0.05) { s.dead = true; G.hp = Math.max(0, G.hp - 1); }
+      }
+    }
+    // captures
+    for (const s of G.soldiers) {
+      if (s.dead) continue;
+      let hit = ring && inPoly(s, ring);
+      if (!hit) for (const l of L) if (pinching(l)) {
+        const m = { x: (l[4].x + l[8].x) / 2, y: (l[4].y + l[8].y) / 2 };
+        if (d2(m, s) < 0.045) hit = true;
+      }
+      if (hit) { s.dead = true; G.cap++; G.flash.push({ x: s.x, y: s.y, t: 1 }); }
+    }
+    G.soldiers = G.soldiers.filter(s => !s.dead);
+
+    // rendu
+    const u = cv.width / 100;
+    const [hx, hy] = px(0.5, 0.5);
+    ctx.fillStyle = G.hp > 3 ? '#ffb547' : '#ff5d5d';
+    ctx.beginPath(); ctx.moveTo(hx - 3 * u, hy); ctx.lineTo(hx, hy - 3 * u); ctx.lineTo(hx + 3 * u, hy); ctx.fill();
+    ctx.fillRect(hx - 2.2 * u, hy, 4.4 * u, 3 * u);
+    ctx.fillStyle = '#1a1205'; ctx.fillRect(hx - 0.6 * u, hy + 1.2 * u, 1.2 * u, 1.8 * u);
+    for (const s of G.soldiers) {
+      const [x, y] = px(s.x, s.y);
+      ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.arc(x, y, 0.9 * u, 0, 7); ctx.fill();
+      ctx.fillStyle = '#2b0d0d'; ctx.beginPath(); ctx.arc(x, y - 0.3 * u, 0.9 * u, Math.PI, 0); ctx.fill();
+    }
+    G.flash = G.flash.filter(f => (f.t -= dt * 2) > 0);
+    for (const f of G.flash) { const [x, y] = px(f.x, f.y); ctx.strokeStyle = `rgba(62,207,142,${f.t})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, (2 - f.t) * 2 * u, 0, 7); ctx.stroke(); }
+    if (ring) {
+      ctx.fillStyle = 'rgba(62,207,142,.25)'; ctx.strokeStyle = '#3ecf8e'; ctx.lineWidth = 3; ctx.beginPath();
+      ring.forEach((p, i) => { const [x, y] = px(p.x, p.y); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    L.forEach(l => {
+      ctx.strokeStyle = pinching(l) ? '#3ecf8e' : 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+      for (const [a, b] of BONES) { const [x1, y1] = px(l[a].x, l[a].y), [x2, y2] = px(l[b].x, l[b].y); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
+      ctx.fillStyle = '#ffb547'; for (const p of l) { const [x, y] = px(p.x, p.y); ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); }
+    });
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${2.6 * u}px Space Grotesk, sans-serif`;
+    if (G.paused) ctx.fillText('PAUSE', 2 * u, 4 * u);
+    if (G.hp === 0) { ctx.fillText('Maison détruite. Recommencer ?', 2 * u, 4 * u); }
+    $('#hCap').textContent = G.cap; $('#hHp').textContent = G.hp;
+    fpsN++; if (now - fpsT > 1000) { $('#hFps').textContent = fpsN; fpsN = 0; fpsT = now; }
+  };
+  loop();
+}
+
+/* ============ MODULE 2 : CARTES ============ */
+const CARDS = Array.from({ length: 9 }, (_, i) => ({ id: i, color: ['Rouge', 'Bleu', 'Vert'][Math.floor(i / 3)], hex: ['#d8342b', '#2457c5', '#1f9a52'][Math.floor(i / 3)], v: i % 3 + 1 }));
+const off = document.createElement('canvas'), octx = off.getContext('2d', { willReadFrequently: true });
+let detector = null;
+const seen = new Map(); // id -> {corners, t}
+
+function score(ids) {
+  const cs = ids.map(i => CARDS[i]);
+  let total = cs.reduce((a, c) => a + c.v, 0); const bonus = [];
+  for (const col of ['Rouge', 'Bleu', 'Vert']) if ([1, 2, 3].every(v => cs.some(c => c.color === col && c.v === v))) { total += 3; bonus.push('Suite ' + col + ' +3'); }
+  for (const v of [1, 2, 3]) if (['Rouge', 'Bleu', 'Vert'].every(col => cs.some(c => c.color === col && c.v === v))) { total += 2; bonus.push('Brelan de ' + v + ' +2'); }
+  return { total, bonus, cs };
+}
+
+function runCards() {
+  detector = detector || new AR.Detector({ dictionaryName: 'ARUCO_MIP_36h12', maxHammingDistance: 3 });
+  const W = 640, H = Math.round(640 * vid.videoHeight / vid.videoWidth);
+  off.width = W; off.height = H;
+  const loop = () => {
+    raf = requestAnimationFrame(loop);
+    if (vid.readyState < 2) return;
+    const now = performance.now();
+    drawVideo();
+    octx.drawImage(vid, 0, 0, W, H);
+    const markers = detector.detect(octx.getImageData(0, 0, W, H));
+    for (const m of markers) if (m.id >= 0 && m.id < 9) seen.set(m.id, { corners: m.corners.map(c => ({ x: c.x / W, y: c.y / H })), t: now });
+    for (const [id, s] of seen) if (now - s.t > 600) seen.delete(id);
+
+    const u = cv.width / 100;
+    for (const [id, s] of seen) {
+      const c = CARDS[id], pts = s.corners.map(p => px(p.x, p.y));
+      ctx.strokeStyle = c.hex; ctx.lineWidth = 0.7 * u; ctx.globalAlpha = now - s.t > 100 ? 0.4 : 1;
+      ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke();
+      const cx = pts.reduce((a, p) => a + p[0], 0) / 4, cy = pts.reduce((a, p) => a + p[1], 0) / 4;
+      ctx.fillStyle = c.hex; ctx.beginPath(); ctx.arc(cx, cy, 3 * u, 0, 7); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${3.4 * u}px Space Grotesk, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(c.v, cx, cy); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'; ctx.globalAlpha = 1;
+    }
+    const r = score([...seen.keys()].sort());
+    $('#cTotal').textContent = r.total;
+    $('#cList').innerHTML = r.cs.length ? r.cs.map(c => `<span class="tag" style="background:${c.hex};color:#fff">${c.color} ${c.v}</span>`).join('') : '<p>Aucune carte détectée.</p>';
+    $('#cBonus').innerHTML = r.bonus.map(b => `<div class="row"><span>${b}</span></div>`).join('');
+  };
+  loop();
+}
+
+/* ============ MODULE 3 : AR ============ */
+async function checkAR() {
+  const st = $('#arStatus'), btn = $('#arStart');
+  if (!navigator.xr) { st.textContent = 'WebXR absent de ce navigateur. Ouvre la page dans Chrome sur Android.'; return; }
+  const ok = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  st.textContent = ok ? 'AR supportée sur cet appareil.' : 'immersive-ar non supporté ici (ordi, iOS, ou ARCore absent).';
+  btn.disabled = !ok;
+}
+
+$('#arStart').onclick = async () => {
+  const THREE = await import(THREE_URL);
+  const overlay = $('#arOverlay'); overlay.style.display = 'block';
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight); renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.01, 20);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 2.5));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.5); dl.position.set(0.5, 1, 0.3); scene.add(dl);
+
+  const reticle = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.04, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffb547 }));
+  reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
+
+  const houses = [], soldiers = []; let caps = 0;
+  function makeHouse() {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.06), new THREE.MeshStandardMaterial({ color: 0xf2e3c6 }));
+    base.position.y = 0.0225;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.04, 4), new THREE.MeshStandardMaterial({ color: 0xd8342b }));
+    roof.position.y = 0.065; roof.rotation.y = Math.PI / 4;
+    g.add(base, roof); g.userData.hp = 5; return g;
+  }
+  function makeSoldier() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.008, 0.022, 10), new THREE.MeshStandardMaterial({ color: 0x2457c5 }));
+    body.position.y = 0.011;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd7b0 }));
+    head.position.y = 0.027; g.add(body, head); return g;
+  }
+
+  const session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: overlay } });
+  renderer.xr.setReferenceSpaceType('local');
+  await renderer.xr.setSession(session);
+  const viewer = await session.requestReferenceSpace('viewer');
+  const hitSrc = await session.requestHitTestSource({ space: viewer });
+  const hud = $('#arHud');
+
+  session.addEventListener('select', () => {
+    if (!reticle.visible) return;
+    const p = new THREE.Vector3().setFromMatrixPosition(reticle.matrix);
+    // capture d'un soldat proche du point visé, sinon nouvelle maison
+    const near = soldiers.findIndex(s => s.position.distanceTo(p) < 0.04);
+    if (near >= 0) { scene.remove(soldiers[near]); soldiers.splice(near, 1); caps++; return; }
+    const h = makeHouse(); h.position.copy(p); scene.add(h); houses.push(h);
+  });
+  overlay.querySelector('.hud').addEventListener('beforexrselect', e => e.preventDefault());
+  $('#arExit').onclick = () => session.end();
+  session.addEventListener('end', () => { overlay.style.display = 'none'; renderer.setAnimationLoop(null); renderer.domElement.remove(); renderer.dispose(); });
+
+  let spawn = 0, last = performance.now();
+  renderer.setAnimationLoop((t, frame) => {
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (frame) {
+      const hits = frame.getHitTestResults(hitSrc);
+      if (hits.length) { const pose = hits[0].getPose(renderer.xr.getReferenceSpace()); reticle.visible = true; reticle.matrix.fromArray(pose.transform.matrix); }
+      else reticle.visible = false;
+    }
+    const alive = houses.filter(h => h.userData.hp > 0);
+    if (alive.length) {
+      spawn -= dt;
+      if (spawn <= 0 && soldiers.length < 10) {
+        const h = alive[Math.floor(Math.random() * alive.length)], a = Math.random() * Math.PI * 2, s = makeSoldier();
+        s.position.set(h.position.x + Math.cos(a) * 0.3, h.position.y, h.position.z + Math.sin(a) * 0.3);
+        s.userData.target = h; scene.add(s); soldiers.push(s); spawn = 1.5;
+      }
+    }
+    for (let i = soldiers.length - 1; i >= 0; i--) {
+      const s = soldiers[i], h = s.userData.target, dir = h.position.clone().sub(s.position); dir.y = 0;
+      const d = dir.length();
+      if (d < 0.035 || h.userData.hp <= 0) {
+        if (h.userData.hp > 0) { h.userData.hp--; if (h.userData.hp <= 0) h.children[1].material.color.set(0x333333); }
+        scene.remove(s); soldiers.splice(i, 1); continue;
+      }
+      s.position.addScaledVector(dir.normalize(), 0.03 * dt); s.lookAt(h.position.x, s.position.y, h.position.z);
+      s.position.y = h.position.y + Math.abs(Math.sin(now / 120 + i)) * 0.004;
+    }
+    hud.textContent = !houses.length ? (reticle.visible ? 'Tape pour poser une maison' : 'Cherche une surface…') : `Capturés : ${caps} · Maisons debout : ${alive.length}/${houses.length}`;
+    renderer.render(scene, cam);
+  });
+};
+
+enter('hands');
+</script>
+</body>
+</html>
