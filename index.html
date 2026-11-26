@@ -69,7 +69,8 @@ aside ul{padding-left:18px;margin:6px 0}
       <div class="row"><span>Maison</span><b id="hHp">10</b></div>
       <div class="row"><span>Gestes</span><b id="hGest">-</b></div>
       <div class="row"><span>FPS</span><b id="hFps">-</b></div>
-      <p><button id="hReset">Recommencer</button></p>
+      <p><button id="hReset">Recommencer</button> <button id="hMode">Mode : détection</button></p>
+      <p>Mode <b>détection</b> : cherche la main à chaque image, plus lent mais la retrouve toujours. Mode <b>suivi</b> : plus fluide, mais peut perdre la main.</p>
     </section>
 
     <section data-panel="cards" class="hide">
@@ -159,16 +160,24 @@ async function enter(t) {
 
 /* ============ MODULE 1 : MAINS ============ */
 let hands = null;
-const G = { soldiers: [], cap: 0, hp: 10, paused: false, spawn: 0, last: performance.now(), flash: [], phase: 'calib', calib: 0, lastSeen: 0 };
+const G = { soldiers: [], cap: 0, hp: 10, paused: false, spawn: 0, last: performance.now(), flash: [], phase: 'calib', calib: 0, lastSeen: 0, mode: 'IMAGE' };
 function resetGame() { G.soldiers = []; G.cap = 0; G.hp = 10; G.flash = []; G.phase = 'calib'; G.calib = 0; }
 $('#hReset').onclick = resetGame;
+$('#hMode').onclick = async () => {
+  G.mode = G.mode === 'IMAGE' ? 'VIDEO' : 'IMAGE';
+  $('#hMode').textContent = 'Mode : ' + (G.mode === 'IMAGE' ? 'détection' : 'suivi');
+  if (!hands) return;
+  G.switching = true;
+  try { await hands.setOptions({ runningMode: G.mode }); } catch (e) { G.err = String(e.message || e); }
+  G.switching = false;
+};
 
 async function loadHands() {
   if (hands) return hands;
   msg.textContent = 'Chargement du modèle de mains…'; msg.classList.remove('hide');
   const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
   const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
-  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3 });
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: G.mode, numHands: 2, minHandDetectionConfidence: 0.4, minHandPresenceConfidence: 0.4, minTrackingConfidence: 0.4 });
   try { hands = await HandLandmarker.createFromOptions(fs, opts('GPU')); G.dev = 'GPU'; }
   catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); G.dev = 'CPU'; }
   msg.classList.add('hide');
@@ -203,20 +212,16 @@ async function runHands() {
     raf = requestAnimationFrame(loop);
     if (vid.readyState < 2) return;
     const now = performance.now();
-    if (!G.resetting && hands) {
-      try { if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); } G.err = ''; G.errN = 0; }
-      catch (e) { G.err = String(e && e.message || e).slice(0, 80); G.errN = (G.errN || 0) + 1; G.res = null; }
+    if (!G.switching && hands) {
+      try {
+        if (G.mode === 'IMAGE') G.res = hands.detect(vid);
+        else if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); }
+        G.err = '';
+      } catch (e) { G.err = String(e && e.message || e).slice(0, 80); G.res = null; }
     }
     // garde la dernière main vue 300 ms pour éviter les pertes brèves
     let L = G.res ? G.res.landmarks : [];
     if (L.length) { G.lastL = L; G.lastSeen = now; } else if (G.lastL && now - G.lastSeen < 300) L = G.lastL;
-    // main perdue depuis 1 s : on réinitialise le suivi pour forcer une nouvelle détection de paume
-    if (!L.length && !G.resetting && now - (G.lastReset || 0) > 1500) {
-      G.resetting = true; G.lastReset = now; G.resets = (G.resets || 0) + 1;
-      const done = () => { G.resetting = false; lastVT = performance.now(); };
-      if (G.errN > 10) { hands = null; loadHands().then(done, done); }
-      else hands.setOptions({ runningMode: 'VIDEO' }).then(done, done);
-    }
     drawVideo();
 
     // gestes
@@ -328,7 +333,7 @@ async function runHands() {
       ctx.fillStyle = '#3ecf8e'; ctx.fillRect(b.x, b.y - 0.8 * u, b.w * G.calib / 1.5, 0.8 * u);
     } else if (G.paused) box(['Main perdue', 'Ramène ta main au centre de l\'image.'], '#ff5d5d');
     ctx.font = `600 ${Math.max(12, 2 * u)}px Inter, sans-serif`; ctx.fillStyle = G.err ? '#ff5d5d' : '#fff';
-    ctx.fillText(`Modèle ${G.dev || '?'} · mains vues : ${L.length} · réinit : ${G.resets || 0}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
+    ctx.fillText(`Modèle ${G.dev || '?'} · mode ${G.mode === 'IMAGE' ? 'détection' : 'suivi'} · mains vues : ${L.length}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
     $('#hCap').textContent = G.cap; $('#hHp').textContent = G.hp;
     fpsN++; if (now - fpsT > 1000) { $('#hFps').textContent = fpsN; fpsN = 0; fpsT = now; }
   };
