@@ -47,7 +47,7 @@ aside ul{padding-left:18px;margin:6px 0}
   </nav>
   <span class="sp"></span>
   <button id="flip">Caméra : avant</button>
-  <span id="ver" style="color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums">v0.7</span>
+  <span id="ver" style="color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums">v0.8</span>
 </header>
 
 <main>
@@ -70,8 +70,8 @@ aside ul{padding-left:18px;margin:6px 0}
       <div class="row"><span>Maison</span><b id="hHp">10</b></div>
       <div class="row"><span>Gestes</span><b id="hGest">-</b></div>
       <div class="row"><span>FPS</span><b id="hFps">-</b></div>
-      <p><button id="hReset">Recommencer</button> <button id="hDev">Processeur : GPU</button></p>
-      <p>Si la détection reste à 0 main, essaie le processeur CPU (plus lent, parfois plus fiable sur Android).</p>
+      <p><button id="hReset">Recommencer</button> <button id="hDev">Processeur : CPU</button></p>
+      <p>CPU par défaut : le GPU ne détecte rien sur certains Android. Le choix est mémorisé sur l'appareil.</p>
     </section>
 
     <section data-panel="cards" class="hide">
@@ -178,10 +178,12 @@ async function loadHands() {
   const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
   const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
   const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
-  const want = G.want || 'GPU';
+  let saved = null; try { saved = localStorage.getItem('arlab-dev'); } catch {}
+  const want = G.want || saved || 'CPU';
   try { hands = await HandLandmarker.createFromOptions(fs, opts(want)); G.dev = want; }
   catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); G.dev = 'CPU'; }
   $('#hDev').textContent = 'Processeur : ' + G.dev;
+  try { localStorage.setItem('arlab-dev', G.dev); } catch {}
   msg.classList.add('hide');
   return hands;
 }
