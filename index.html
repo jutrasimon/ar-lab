@@ -60,10 +60,11 @@ aside ul{padding-left:18px;margin:6px 0}
       <h2>Défends la maison</h2>
       <p>Des soldats marchent vers la maison au centre.</p>
       <ul>
-        <li><b>Pincer</b> (pouce + index) sur un soldat : tu le captures.</li>
+        <li><b>Pointer</b> : garde le bout de l'index sur un soldat une demi-seconde.</li>
+        <li><b>Pincer</b> (pouce + index) près d'un ou plusieurs soldats : capture en zone.</li>
         <li><b>Encercler à deux mains</b> (index contre index, pouce contre pouce) : tout ce qui est dans l'anneau est capturé.</li>
-        <li><b>Poing fermé</b> : pause.</li>
       </ul>
+      <p>Le texte en haut à gauche de la vidéo indique si le modèle est chargé et combien de mains sont vues.</p>
       <div class="row"><span>Capturés</span><b id="hCap">0</b></div>
       <div class="row"><span>Maison</span><b id="hHp">10</b></div>
       <div class="row"><span>Gestes</span><b id="hGest">-</b></div>
@@ -168,8 +169,8 @@ async function loadHands() {
   const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
   const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
   const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
-  try { hands = await HandLandmarker.createFromOptions(fs, opts('GPU')); }
-  catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); }
+  try { hands = await HandLandmarker.createFromOptions(fs, opts('GPU')); G.dev = 'GPU'; }
+  catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); G.dev = 'CPU'; }
   msg.classList.add('hide');
   return hands;
 }
@@ -194,24 +195,24 @@ const BONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,
 
 let fpsT = performance.now(), fpsN = 0;
 async function runHands() {
-  await loadHands();
+  try { await loadHands(); }
+  catch (e) { msg.textContent = 'Erreur de chargement du modèle : ' + (e && e.message || e); msg.classList.remove('hide'); return; }
   if (tab !== 'hands' || !stream) return;
   let lastVT = -1;
   const loop = () => {
     raf = requestAnimationFrame(loop);
     if (vid.readyState < 2) return;
     const now = performance.now();
-    let res = null;
-    if (vid.currentTime !== lastVT) { lastVT = vid.currentTime; res = hands.detectForVideo(vid, now); G.res = res; }
-    res = G.res;
-    const L = res ? res.landmarks : [];
+    try { if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); } G.err = ''; }
+    catch (e) { G.err = String(e && e.message || e).slice(0, 80); }
+    const L = G.res ? G.res.landmarks : [];
     drawVideo();
 
     // gestes
     const g = [];
     let ring = null;
     L.forEach(l => { const f = fingers(l); g.push(pinching(l) ? 'pince' : f + ' doigt' + (f > 1 ? 's' : '')); });
-    G.paused = L.length > 0 && L.every(l => fingers(l) === 0);
+    G.paused = false;
     if (L.length === 2) {
       const [A, B] = L, s = (d2(A[0], A[9]) + d2(B[0], B[9])) / 2;
       if (d2(A[8], B[8]) < s * 0.6 && d2(A[4], B[4]) < s * 0.6) {
@@ -227,8 +228,8 @@ async function runHands() {
       G.spawn -= dt;
       if (G.spawn <= 0 && G.soldiers.length < 14) {
         const a = Math.random() * Math.PI * 2;
-        G.soldiers.push({ x: 0.5 + Math.cos(a) * 0.55, y: 0.5 + Math.sin(a) * 0.55, v: 0.035 + Math.random() * 0.03, ph: Math.random() * 6 });
-        G.spawn = 0.9;
+        G.soldiers.push({ x: 0.5 + Math.cos(a) * 0.55, y: 0.5 + Math.sin(a) * 0.55, v: 0.02 + Math.random() * 0.02, hold: 0, ph: Math.random() * 6 });
+        G.spawn = 1.4;
       }
       for (const s of G.soldiers) {
         const dx = 0.5 - s.x, dy = 0.5 - s.y, d = Math.hypot(dx, dy) || 1;
@@ -241,10 +242,13 @@ async function runHands() {
     for (const s of G.soldiers) {
       if (s.dead) continue;
       let hit = ring && inPoly(s, ring);
-      if (!hit) for (const l of L) if (pinching(l)) {
-        const m = { x: (l[4].x + l[8].x) / 2, y: (l[4].y + l[8].y) / 2 };
-        if (d2(m, s) < 0.045) hit = true;
+      let over = false;
+      for (const l of L) {
+        if (pinching(l)) { const m = { x: (l[4].x + l[8].x) / 2, y: (l[4].y + l[8].y) / 2 }; if (d2(m, s) < 0.1) hit = true; }
+        if (d2(l[8], s) < 0.06) over = true;
       }
+      s.hold = over ? s.hold + dt : 0;
+      if (s.hold > 0.5) hit = true;
       if (hit) { s.dead = true; G.cap++; G.flash.push({ x: s.x, y: s.y, t: 1 }); }
     }
     G.soldiers = G.soldiers.filter(s => !s.dead);
@@ -258,8 +262,9 @@ async function runHands() {
     ctx.fillStyle = '#1a1205'; ctx.fillRect(hx - 0.6 * u, hy + 1.2 * u, 1.2 * u, 1.8 * u);
     for (const s of G.soldiers) {
       const [x, y] = px(s.x, s.y);
-      ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.arc(x, y, 0.9 * u, 0, 7); ctx.fill();
-      ctx.fillStyle = '#2b0d0d'; ctx.beginPath(); ctx.arc(x, y - 0.3 * u, 0.9 * u, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#ff5d5d'; ctx.beginPath(); ctx.arc(x, y, 1.6 * u, 0, 7); ctx.fill();
+      ctx.fillStyle = '#2b0d0d'; ctx.beginPath(); ctx.arc(x, y - 0.5 * u, 1.6 * u, Math.PI, 0); ctx.fill();
+      if (s.hold > 0) { ctx.strokeStyle = '#3ecf8e'; ctx.lineWidth = 0.5 * u; ctx.beginPath(); ctx.arc(x, y, 2.6 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s.hold / 0.5)); ctx.stroke(); }
     }
     G.flash = G.flash.filter(f => (f.t -= dt * 2) > 0);
     for (const f of G.flash) { const [x, y] = px(f.x, f.y); ctx.strokeStyle = `rgba(62,207,142,${f.t})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, (2 - f.t) * 2 * u, 0, 7); ctx.stroke(); }
@@ -271,10 +276,13 @@ async function runHands() {
       ctx.strokeStyle = pinching(l) ? '#3ecf8e' : 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
       for (const [a, b] of BONES) { const [x1, y1] = px(l[a].x, l[a].y), [x2, y2] = px(l[b].x, l[b].y); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); }
       ctx.fillStyle = '#ffb547'; for (const p of l) { const [x, y] = px(p.x, p.y); ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill(); }
+      const [ix, iy] = px(l[8].x, l[8].y); ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.4 * u; ctx.beginPath(); ctx.arc(ix, iy, 0.06 * cv.height, 0, 7); ctx.stroke();
+      if (pinching(l)) { const [mx, my] = px((l[4].x + l[8].x) / 2, (l[4].y + l[8].y) / 2); ctx.fillStyle = 'rgba(62,207,142,.25)'; ctx.beginPath(); ctx.arc(mx, my, 0.1 * cv.height, 0, 7); ctx.fill(); }
     });
     ctx.fillStyle = '#fff'; ctx.font = `700 ${2.6 * u}px Space Grotesk, sans-serif`;
-    if (G.paused) ctx.fillText('PAUSE', 2 * u, 4 * u);
-    if (G.hp === 0) { ctx.fillText('Maison détruite. Recommencer ?', 2 * u, 4 * u); }
+    if (G.hp === 0) ctx.fillText('Maison détruite. Recommencer ?', 2 * u, 8 * u);
+    ctx.font = `600 ${Math.max(12, 2 * u)}px Inter, sans-serif`; ctx.fillStyle = G.err ? '#ff5d5d' : '#fff';
+    ctx.fillText(`Modèle ${G.dev || '?'} · mains vues : ${L.length}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
     $('#hCap').textContent = G.cap; $('#hHp').textContent = G.hp;
     fpsN++; if (now - fpsT > 1000) { $('#hFps').textContent = fpsN; fpsN = 0; fpsT = now; }
   };
