@@ -203,11 +203,20 @@ async function runHands() {
     raf = requestAnimationFrame(loop);
     if (vid.readyState < 2) return;
     const now = performance.now();
-    try { if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); } G.err = ''; }
-    catch (e) { G.err = String(e && e.message || e).slice(0, 80); }
+    if (!G.resetting && hands) {
+      try { if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); } G.err = ''; G.errN = 0; }
+      catch (e) { G.err = String(e && e.message || e).slice(0, 80); G.errN = (G.errN || 0) + 1; G.res = null; }
+    }
     // garde la dernière main vue 300 ms pour éviter les pertes brèves
     let L = G.res ? G.res.landmarks : [];
     if (L.length) { G.lastL = L; G.lastSeen = now; } else if (G.lastL && now - G.lastSeen < 300) L = G.lastL;
+    // main perdue depuis 1 s : on réinitialise le suivi pour forcer une nouvelle détection de paume
+    if (!L.length && !G.resetting && now - (G.lastReset || 0) > 1500) {
+      G.resetting = true; G.lastReset = now; G.resets = (G.resets || 0) + 1;
+      const done = () => { G.resetting = false; lastVT = performance.now(); };
+      if (G.errN > 10) { hands = null; loadHands().then(done, done); }
+      else hands.setOptions({ runningMode: 'VIDEO' }).then(done, done);
+    }
     drawVideo();
 
     // gestes
@@ -319,7 +328,7 @@ async function runHands() {
       ctx.fillStyle = '#3ecf8e'; ctx.fillRect(b.x, b.y - 0.8 * u, b.w * G.calib / 1.5, 0.8 * u);
     } else if (G.paused) box(['Main perdue', 'Ramène ta main au centre de l\'image.'], '#ff5d5d');
     ctx.font = `600 ${Math.max(12, 2 * u)}px Inter, sans-serif`; ctx.fillStyle = G.err ? '#ff5d5d' : '#fff';
-    ctx.fillText(`Modèle ${G.dev || '?'} · mains vues : ${L.length}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
+    ctx.fillText(`Modèle ${G.dev || '?'} · mains vues : ${L.length} · réinit : ${G.resets || 0}${G.err ? ' · ERREUR ' + G.err : ''}`, 2 * u, 4 * u);
     $('#hCap').textContent = G.cap; $('#hHp').textContent = G.hp;
     fpsN++; if (now - fpsT > 1000) { $('#hFps').textContent = fpsN; fpsN = 0; fpsT = now; }
   };
