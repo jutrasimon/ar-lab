@@ -168,7 +168,7 @@ async function loadHands() {
   msg.textContent = 'Chargement du modèle de mains…'; msg.classList.remove('hide');
   const { FilesetResolver, HandLandmarker } = await import(MP + '/vision_bundle.mjs');
   const fs = await FilesetResolver.forVisionTasks(MP + '/wasm');
-  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.3, minHandPresenceConfidence: 0.3, minTrackingConfidence: 0.3 });
   try { hands = await HandLandmarker.createFromOptions(fs, opts('GPU')); G.dev = 'GPU'; }
   catch { hands = await HandLandmarker.createFromOptions(fs, opts('CPU')); G.dev = 'CPU'; }
   msg.classList.add('hide');
@@ -205,7 +205,9 @@ async function runHands() {
     const now = performance.now();
     try { if (now > lastVT) { lastVT = now; G.res = hands.detectForVideo(vid, now); } G.err = ''; }
     catch (e) { G.err = String(e && e.message || e).slice(0, 80); }
-    const L = G.res ? G.res.landmarks : [];
+    // garde la dernière main vue 300 ms pour éviter les pertes brèves
+    let L = G.res ? G.res.landmarks : [];
+    if (L.length) { G.lastL = L; G.lastSeen = now; } else if (G.lastL && now - G.lastSeen < 300) L = G.lastL;
     drawVideo();
 
     // gestes
